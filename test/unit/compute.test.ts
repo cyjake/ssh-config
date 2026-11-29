@@ -280,6 +280,90 @@ describe('compute', function() {
     assert.equal(config.compute('other1').Port, undefined)
   })
 
+  it('.compute uses edited Match criteria', function() {
+    const config = SSHConfig.parse(`
+      Match host old !user foo !user bar
+        Port 2222
+    `)
+    const section = config.find(line => 'criteria' in line)
+    assert.ok(section && 'criteria' in section)
+    // unedited: both repeated !user criteria count
+    assert.equal(config.compute({ Host: 'old', User: 'bar' }).Port, undefined)
+
+    section.criteria.host = [{ val: 'new', separator: '' }]
+    assert.equal(config.compute({ Host: 'new', User: 'baz' }).Port, '2222')
+    assert.equal(config.compute({ Host: 'old', User: 'baz' }).Port, undefined)
+
+    delete section.criteria['!user']
+    assert.equal(config.compute({ Host: 'new', User: 'bar' }).Port, '2222')
+  })
+
+  it('.compute uses the criteria of a Match section built by hand', function() {
+    const parsed = SSHConfig.parse(`
+      Match host old
+        Port 2222
+    `)
+    const section = parsed.find(line => 'criteria' in line)
+    assert.ok(section && 'criteria' in section)
+    const config = new SSHConfig({ ...section, criteria: { host: 'new' } })
+    assert.equal(config.compute('new').Port, '2222')
+    assert.equal(config.compute('old').Port, undefined)
+
+    // a value that does not parse is left to the criteria map
+    const bare = new SSHConfig({ ...section, value: 'host', criteria: { host: 'new' } })
+    assert.equal(bare.compute('new').Port, '2222')
+  })
+
+  it('.compute does not ask for a final pass for Match !final', function() {
+    const config = SSHConfig.parse(`
+      Host alias
+        HostName canonical.example
+
+      Match !final
+        Compression yes
+
+      Host canonical.example
+        Port 2222
+    `)
+    const result = config.compute('alias')
+    assert.equal(result.Compression, 'yes')
+    assert.equal(result.Port, undefined)
+  })
+
+  it('.compute asks for a final pass even when an earlier criterion fails', function() {
+    const config = SSHConfig.parse(`
+      Host alias
+        HostName canonical.example
+
+      Match !originalhost alias final
+        Compression yes
+
+      Host canonical.example
+        Port 2222
+    `)
+    const result = config.compute('alias')
+    assert.equal(result.Compression, undefined)
+    assert.equal(result.Port, '2222')
+  })
+
+  it('.compute by Match all and localuser', function() {
+    const config = SSHConfig.parse(`
+      Match all
+        Port 2222
+
+      Match localuser test-local-user
+        Compression yes
+    `)
+    sinon.stub(os, 'userInfo').returns({ ...os.userInfo(), username: 'test-local-user' })
+    const result = config.compute({ Host: 'alias', User: 'remote-user' })
+    assert.equal(result.Port, '2222')
+    assert.equal(result.Compression, 'yes')
+  })
+
+  it('.parse rejects a Match criterion without its value', function() {
+    assert.throws(() => SSHConfig.parse('Match host'), /Missing value for match criteria host/)
+  })
+
   it('.compute by Match exec in sh', async function() {
     const config = SSHConfig.parse(`
       Match exec "true"

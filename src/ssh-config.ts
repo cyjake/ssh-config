@@ -219,17 +219,45 @@ function parseCriteria(value: Directive['value']): [keyword: string, criterion: 
   return result
 }
 
+type Criterion = Match['criteria'][string]
+
+function criterionValues(criterion: Criterion): string | string[] {
+  return Array.isArray(criterion) ? criterion.map(item => typeof item === 'string' ? item : item.val) : criterion
+}
+
+/**
+ * The criteria of a Match line, in order. `line.value` keeps repeated criteria,
+ * which `line.criteria` can't hold, so it is used while the two agree. Once
+ * `line.criteria` has been edited, it is the source of truth.
+ */
+function getCriteria(line: Match): [keyword: string, criterion: string | string[]][] {
+  const edited = Object.entries(line.criteria).map(([keyword, criterion]): [string, string | string[]] => (
+    [keyword, criterionValues(criterion)]
+  ))
+  let parsed: [string, string | string[]][]
+  try {
+    parsed = parseCriteria(line.value)
+  } catch {
+    return edited
+  }
+  const same = JSON.stringify(Object.entries(Object.fromEntries(parsed))) === JSON.stringify(edited)
+  return same ? parsed : edited
+}
+
 function match(line: Match, context: ComputeContext): boolean {
+  const criteria = getCriteria(line)
+
+  // like OpenSSH, a positive `final` asks for the final pass even if another criterion fails
+  if (!context.inFinalPass && criteria.some(([keyword]) => keyword.toLowerCase() === 'final')) {
+    context.doFinalPass = true
+  }
+
   const testCriterion = (key: string, criterion: string | string[]) => {
     switch (key.toLowerCase()) {
       case 'all':
         return true
       case 'final':
-        if (context.inFinalPass) {
-          return true
-        }
-        context.doFinalPass = true
-        return false
+        return context.inFinalPass
       case 'exec':
         if (!context.options.matchExec) {
           return undefined
@@ -251,8 +279,7 @@ function match(line: Match, context: ComputeContext): boolean {
     }
   }
 
-  // not `line.criteria`, which can't hold the same criterion twice
-  for (const [keyword, criterion] of parseCriteria(line.value)) {
+  for (const [keyword, criterion] of criteria) {
     const negated = keyword.startsWith('!')
     const result = testCriterion(negated ? keyword.slice(1) : keyword, criterion)
 
