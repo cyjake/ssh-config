@@ -264,6 +264,21 @@ describe('compute', function() {
     assert.equal(config.compute({ Host: 'tahoe2', User: 'bar' }).ProxyJump, undefined)
   })
 
+  it('.compute matches host and originalhost case-insensitively', function() {
+    const config = SSHConfig.parse(`
+      Match !host EXAMPLE.COM
+        Port 2222
+      Match !originalhost EXAMPLE.COM
+        Compression yes
+      Match host EXAMPLE.COM originalhost EXAMPLE.COM !user ALICE
+        ProxyJump jump
+    `)
+    const result = config.compute({ Host: 'example.com', User: 'alice' })
+    assert.equal(result.Port, undefined)
+    assert.equal(result.Compression, undefined)
+    assert.equal(result.ProxyJump, 'jump')
+  })
+
   it('.compute by repeated Match criteria', async function() {
     const config = SSHConfig.parse(`
       Match !user foo !user bar
@@ -293,6 +308,9 @@ describe('compute', function() {
     section.criteria.host = [{ val: 'new', separator: '' }]
     assert.equal(config.compute({ Host: 'new', User: 'baz' }).Port, '2222')
     assert.equal(config.compute({ Host: 'old', User: 'baz' }).Port, undefined)
+
+    assert.equal(config.compute({ Host: 'new', User: 'foo' }).Port, undefined)
+    assert.equal(config.compute({ Host: 'new', User: 'bar' }).Port, undefined)
 
     delete section.criteria['!user']
     assert.equal(config.compute({ Host: 'new', User: 'bar' }).Port, '2222')

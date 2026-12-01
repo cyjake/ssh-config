@@ -225,11 +225,7 @@ function criterionValues(criterion: Criterion): string | string[] {
   return Array.isArray(criterion) ? criterion.map(item => typeof item === 'string' ? item : item.val) : criterion
 }
 
-/**
- * The criteria of a Match line, in order. `line.value` keeps repeated criteria,
- * which `line.criteria` can't hold, so it is used while the two agree. Once
- * `line.criteria` has been edited, it is the source of truth.
- */
+/** The map holds the last occurrence of each keyword in the parsed line. */
 function getCriteria(line: Match): [keyword: string, criterion: string | string[]][] {
   const edited = Object.entries(line.criteria).map(([keyword, criterion]): [string, string | string[]] => (
     [keyword, criterionValues(criterion)]
@@ -240,8 +236,21 @@ function getCriteria(line: Match): [keyword: string, criterion: string | string[
   } catch {
     return edited
   }
-  const same = JSON.stringify(Object.entries(Object.fromEntries(parsed))) === JSON.stringify(edited)
-  return same ? parsed : edited
+  const remaining = new Map(edited)
+  const ordered: typeof parsed = []
+  for (let i = parsed.length - 1; i >= 0; i--) {
+    const [keyword] = parsed[i]
+    if (!Object.prototype.propertyIsEnumerable.call(line.criteria, keyword)) continue
+    const value = remaining.get(keyword)
+    ordered.push(value === undefined ? parsed[i] : [keyword, value])
+    remaining.delete(keyword)
+  }
+  return [...ordered.reverse(), ...remaining]
+}
+
+function matchHostname(criterion: string | string[], hostname: string): boolean {
+  const patterns = Array.isArray(criterion) ? criterion.map(pattern => pattern.toLowerCase()) : criterion.toLowerCase()
+  return glob(patterns, hostname.toLowerCase())
 }
 
 function match(line: Match, context: ComputeContext): boolean {
@@ -269,9 +278,9 @@ function match(line: Match, context: ComputeContext): boolean {
         const { status } = spawnSync(command, { shell: true })
         return status === null ? undefined : status === 0
       case 'host':
-        return glob(criterion, context.params.HostName)
+        return matchHostname(criterion, context.params.HostName)
       case 'originalhost':
-        return glob(criterion, context.params.OriginalHost)
+        return matchHostname(criterion, context.params.OriginalHost)
       case 'user':
         return glob(criterion, context.params.User)
       case 'localuser':
