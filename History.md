@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.3.2](https://github.com/cyjake/ssh-config/compare/v5.3.1...v5.3.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* negated Match criteria, and Match with lowercase hostname or user ([#128](https://github.com/cyjake/ssh-config/issues/128)) ([119a07a](https://github.com/cyjake/ssh-config/commit/119a07a4913bc7bc2a4fd57b05019bc366dd60ab))
+
 ## [5.3.1](https://github.com/cyjake/ssh-config/compare/v5.3.0...v5.3.1) (2026-11-20)
 
 
