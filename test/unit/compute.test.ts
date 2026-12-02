@@ -224,6 +224,190 @@ describe('compute', function() {
     assert.equal(result.ProxyJump, 'proxy.com')
   })
 
+  it('.compute by Match with lowercase hostname and user', async function() {
+    const config = SSHConfig.parse(`
+      Host tahoe
+        hostname tahoe.com
+        user jane
+
+      Match host tahoe.com user jane
+        ProxyJump proxy.com
+
+      Match user bar
+        ProxyJump wrong.proxy.com
+    `)
+    assert.equal(config.compute('tahoe').ProxyJump, 'proxy.com')
+    // the first one wins
+    assert.equal(config.compute({ Host: 'tahoe', User: 'bar' }).ProxyJump, 'wrong.proxy.com')
+  })
+
+  it('.compute by negated Match criteria', async function() {
+    const config = SSHConfig.parse(`
+      Match !host tahoe1 user foo
+        ProxyJump not-tahoe1.proxy.com
+
+      Match host tahoe* !host tahoe2
+        ProxyJump tahoe1.proxy.com
+
+      Match !final
+        Port 1022
+
+      Match !tagged foo
+        Compression yes
+    `)
+    const result = config.compute({ Host: 'tahoe1', User: 'foo' })
+    assert.equal(result.ProxyJump, 'tahoe1.proxy.com')
+    assert.equal(result.Port, '1022')
+    // not supported
+    assert.equal(result.Compression, undefined)
+    assert.equal(config.compute({ Host: 'tahoe2', User: 'foo' }).ProxyJump, 'not-tahoe1.proxy.com')
+    assert.equal(config.compute({ Host: 'tahoe2', User: 'bar' }).ProxyJump, undefined)
+  })
+
+  it('.compute matches host and originalhost case-insensitively', function() {
+    const config = SSHConfig.parse(`
+      Match !host EXAMPLE.COM
+        Port 2222
+      Match !originalhost EXAMPLE.COM
+        Compression yes
+      Match host EXAMPLE.COM originalhost EXAMPLE.COM !user ALICE
+        ProxyJump jump
+    `)
+    const result = config.compute({ Host: 'example.com', User: 'alice' })
+    assert.equal(result.Port, undefined)
+    assert.equal(result.Compression, undefined)
+    assert.equal(result.ProxyJump, 'jump')
+  })
+
+  it('.compute by repeated Match criteria', async function() {
+    const config = SSHConfig.parse(`
+      Match !user foo !user bar
+        ProxyJump proxy.com
+
+      Match host tahoe* host *1
+        Port 1022
+    `)
+    assert.equal(config.compute({ Host: 'tahoe1', User: 'foo' }).ProxyJump, undefined)
+    assert.equal(config.compute({ Host: 'tahoe1', User: 'bar' }).ProxyJump, undefined)
+    assert.equal(config.compute({ Host: 'tahoe1', User: 'baz' }).ProxyJump, 'proxy.com')
+    assert.equal(config.compute('tahoe1').Port, '1022')
+    assert.equal(config.compute('tahoe2').Port, undefined)
+    assert.equal(config.compute('other1').Port, undefined)
+  })
+
+  it('.compute uses edited Match criteria', function() {
+    const config = SSHConfig.parse(`
+      Match host old !user foo !user bar
+        Port 2222
+    `)
+    const section = config.find(line => 'criteria' in line)
+    assert.ok(section && 'criteria' in section)
+    // unedited: both repeated !user criteria count
+    assert.equal(config.compute({ Host: 'old', User: 'bar' }).Port, undefined)
+
+    section.criteria.host = [{ val: 'new', separator: '' }]
+    assert.equal(config.compute({ Host: 'new', User: 'baz' }).Port, '2222')
+    assert.equal(config.compute({ Host: 'old', User: 'baz' }).Port, undefined)
+
+    assert.equal(config.compute({ Host: 'new', User: 'foo' }).Port, undefined)
+    assert.equal(config.compute({ Host: 'new', User: 'bar' }).Port, undefined)
+
+    delete section.criteria['!user']
+    assert.equal(config.compute({ Host: 'new', User: 'bar' }).Port, '2222')
+  })
+
+  it('.compute uses the criteria of a Match section built by hand', function() {
+    const parsed = SSHConfig.parse(`
+      Match host old
+        Port 2222
+    `)
+    const section = parsed.find(line => 'criteria' in line)
+    assert.ok(section && 'criteria' in section)
+    const config = new SSHConfig({ ...section, criteria: { host: 'new' } })
+    assert.equal(config.compute('new').Port, '2222')
+    assert.equal(config.compute('old').Port, undefined)
+
+    // a value that does not parse is left to the criteria map
+    const bare = new SSHConfig({ ...section, value: 'host', criteria: { host: 'new' } })
+    assert.equal(bare.compute('new').Port, '2222')
+  })
+
+  it('.compute does not ask for a final pass for Match !final', function() {
+    const config = SSHConfig.parse(`
+      Host alias
+        HostName canonical.example
+
+      Match !final
+        Compression yes
+
+      Host canonical.example
+        Port 2222
+    `)
+    const result = config.compute('alias')
+    assert.equal(result.Compression, 'yes')
+    assert.equal(result.Port, undefined)
+  })
+
+  it('.compute asks for a final pass even when an earlier criterion fails', function() {
+    const config = SSHConfig.parse(`
+      Host alias
+        HostName canonical.example
+
+      Match !originalhost alias final
+        Compression yes
+
+      Host canonical.example
+        Port 2222
+    `)
+    const result = config.compute('alias')
+    assert.equal(result.Compression, undefined)
+    assert.equal(result.Port, '2222')
+  })
+
+  it('.compute by Match all and localuser', function() {
+    const config = SSHConfig.parse(`
+      Match all
+        Port 2222
+
+      Match localuser test-local-user
+        Compression yes
+    `)
+    sinon.stub(os, 'userInfo').returns({ ...os.userInfo(), username: 'test-local-user' })
+    const result = config.compute({ Host: 'alias', User: 'remote-user' })
+    assert.equal(result.Port, '2222')
+    assert.equal(result.Compression, 'yes')
+  })
+
+  it('.parse rejects a Match criterion without its value', function() {
+    assert.throws(() => SSHConfig.parse('Match host'), /Missing value for match criteria host/)
+  })
+
+  it('.compute by Match exec in sh', async function() {
+    const config = SSHConfig.parse(`
+      Match exec "true"
+        HostName tahoe.com
+
+      Match !exec "true"
+        Port 1022
+
+      Match !exec "kill -9 $$"
+        Compression yes
+    `)
+    const result = config.compute('tahoe1')
+    assert.equal(result.HostName, 'tahoe.com')
+    assert.equal(result.Port, undefined)
+    assert.equal(result.Compression, undefined)
+  })
+
+  it('.compute can skip negated Match exec', async function() {
+    const config = SSHConfig.parse(`
+      Match !exec "return 1" host tahoe1
+        HostName tahoe.com
+    `)
+    assert.equal(config.compute('tahoe1').HostName, 'tahoe.com')
+    assert.equal(config.compute('tahoe1', { matchExec: false }).HostName, undefined)
+  })
+
   it('.compute with Match final does second pass with HostName', async function() {
     const config = SSHConfig.parse(`
       Match final
