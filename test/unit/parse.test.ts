@@ -223,6 +223,37 @@ describe('parse', function() {
     assert.deepEqual(config[0].value, 'penlv')
   })
 
+  it('.parse keyword without a value does not take the next line', function() {
+    const text = 'Host \n  User root\nHost a\n  IdentityFile\n  HostName a.example.com\n'
+    const config = parse(text)
+
+    assert.equal(config.length, 2)
+    assert.equal(config[0].param, 'Host')
+    assert.equal(config[0].value, '')
+    assert.ok('config' in config[0])
+    assert.equal(config[0].config[0].param, 'User')
+    assert.equal(config[0].config[0].value, 'root')
+    assert.ok('config' in config[1])
+    assert.equal(config[1].config[0].param, 'IdentityFile')
+    assert.equal(config[1].config[0].value, '')
+    assert.equal(config[1].config[1].param, 'HostName')
+    assert.equal(config[1].config[1].value, 'a.example.com')
+    // an empty Host matches no host, like in OpenSSH
+    assert.deepEqual(config.compute('root'), {})
+    assert.equal(SSHConfig.stringify(config), text)
+  })
+
+  it('.parse multi-value keyword without a value', function() {
+    for (const text of ['Host', 'Host ', 'Host \n', 'Host =\n', 'ProxyCommand \n', 'Host a\n  SendEnv \n']) {
+      const config = parse(text)
+      const line = text.startsWith('Host a') && 'config' in config[0] ? config[0].config[0] : config[0]
+      assert.equal(line.type, DIRECTIVE, text)
+      assert.equal(line.value, '', text)
+      assert.equal(SSHConfig.stringify(config), text)
+    }
+    assert.throws(() => parse('Match \n'), /Missing criteria for Match/)
+  })
+
   it('.parse parameter and value separated with tab', function() {
     /**
      * Host foo

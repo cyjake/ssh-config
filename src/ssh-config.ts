@@ -198,6 +198,10 @@ function parseCriteria(value: Directive['value']): [keyword: string, criterion: 
   const values = typeof value === 'string' ? [value] : value.map(({ val }) => val)
   const result: [string, string | string[]][] = []
 
+  if (values.length === 1 && values[0] === '') {
+    throw new Error('Missing criteria for Match')
+  }
+
   for (let i = 0; i < values.length; i++) {
     const keyword = values[i]
 
@@ -670,7 +674,7 @@ export function parse(text: string | Buffer): SSHConfig {
   function parameter() {
     let param = ''
 
-    while (chr && /[^ \t=]/.test(chr)) {
+    while (chr && /[^ \t=\r\n]/.test(chr)) {
       param += chr
       chr = next()
     }
@@ -678,15 +682,28 @@ export function parse(text: string | Buffer): SSHConfig {
     return param
   }
 
+  // like space(), but stops at a line break, so that a keyword without a value
+  // does not take the next line as its value
+  function inlineSpace() {
+    let spaces = ''
+
+    while (RE_SPACE.test(chr) && !RE_LINE_BREAK.test(chr)) {
+      spaces += chr
+      chr = next()
+    }
+
+    return spaces
+  }
+
   function separator(): Separator {
-    let sep = space()
+    let sep = inlineSpace()
 
     if (chr === '=') {
       sep += chr
       chr = next()
     }
 
-    return (sep + space()) as Separator
+    return (sep + inlineSpace()) as Separator
   }
 
   // whitespace right before a trailing `#` comment, kept so that stringify
@@ -804,6 +821,8 @@ export function parse(text: string | Buffer): SSHConfig {
       throw new Error(`Unexpected line break at ${results.map(({ val }) => val).concat(val).join(' ')}`)
     }
     if (val) results.push({ val, separator: valSeparator, quoted: valQuoted })
+    // a keyword without a value, like `Host` alone on its line
+    if (results.length === 0) return ''
     return results.length > 1 ? results : results[0].val
   }
 
