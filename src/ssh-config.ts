@@ -198,10 +198,6 @@ function parseCriteria(value: Directive['value']): [keyword: string, criterion: 
   const values = typeof value === 'string' ? [value] : value.map(({ val }) => val)
   const result: [string, string | string[]][] = []
 
-  if (values.length === 1 && values[0] === '') {
-    throw new Error('Missing criteria for Match')
-  }
-
   for (let i = 0; i < values.length; i++) {
     const keyword = values[i]
 
@@ -761,7 +757,7 @@ export function parse(text: string | Buffer): SSHConfig {
   // Host *.co.uk
   // Host * !local.dev
   // Host "foo bar"
-  function values() {
+  function values(param: string) {
     const results: { val: string, separator: string, quoted: boolean }[] = []
     let val = ''
     // whether current value is quoted or not
@@ -783,6 +779,8 @@ export function parse(text: string | Buffer): SSHConfig {
       }
       else if (chr === '"') {
         quoted = !quoted
+        // a quoted value counts even when it is empty, like `ProxyCommand ""`
+        valQuoted = true
         spacesAfterValue = ''
       }
       else if (chr === '\\') {
@@ -791,11 +789,10 @@ export function parse(text: string | Buffer): SSHConfig {
       }
       else if (quoted) {
         val += chr
-        valQuoted = true
         spacesAfterValue = ''
       }
       else if (/[ \t=]/.test(chr)) {
-        if (val) {
+        if (val || valQuoted) {
           results.push({ val, separator: valSeparator, quoted: valQuoted })
           val = ''
           valQuoted = false
@@ -820,23 +817,32 @@ export function parse(text: string | Buffer): SSHConfig {
     if (quoted || escaped) {
       throw new Error(`Unexpected line break at ${results.map(({ val }) => val).concat(val).join(' ')}`)
     }
-    if (val) results.push({ val, separator: valSeparator, quoted: valQuoted })
-    // a keyword without a value, like `Host` alone on its line
-    if (results.length === 0) return ''
-    return results.length > 1 ? results : results[0].val
+    if (val || valQuoted) results.push({ val, separator: valSeparator, quoted: valQuoted })
+    // only separators after the keyword, like `Host = =`
+    if (results.length === 0) throw new Error(`Missing argument for ${param}`)
+    // a quoted empty value stays in a list, so that it keeps its quotes
+    return results.length > 1 || results[0].val === '' ? results : results[0].val
   }
 
   function directive() {
     const type = LineType.DIRECTIVE
     const param = parameter()
+    const sep = separator()
+
+    // like OpenSSH, a keyword needs an argument on the same line. A quoted
+    // empty argument, like `ProxyCommand ""`, is still an argument.
+    if (param && (!chr || RE_LINE_BREAK.test(chr))) {
+      throw new Error(`Missing argument for ${param}`)
+    }
+
     // Host "foo bar" baz
     const multiple = RE_MULTI_VALUE_DIRECTIVE.test(param)
     const result: Directive = {
       type,
       param,
-      separator: separator(),
+      separator: sep,
       quoted: !multiple && chr === '"',
-      value: multiple ? values() : value(),
+      value: multiple ? values(param) : value(),
       before: '',
       after: '',
     }
