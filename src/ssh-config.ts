@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 
 const RE_SPACE = /\s/
+const RE_INLINE_SPACE = /[^\S\r\n]/
 const RE_LINE_BREAK = /\r|\n/
 const RE_SECTION_DIRECTIVE = /^(Host|Match)$/i
 const RE_MULTI_VALUE_DIRECTIVE = /^(GlobalKnownHostsFile|Host|IPQoS|SendEnv|UserKnownHostsFile|ProxyCommand|KnownHostsCommand|Match|CanonicalDomains|Include)$/i
@@ -645,10 +646,10 @@ export function parse(text: string | Buffer): SSHConfig {
     return input[i++]
   }
 
-  function space(): Space {
+  function space(pattern = RE_SPACE): Space {
     let spaces = ''
 
-    while (RE_SPACE.test(chr)) {
+    while (pattern.test(chr)) {
       spaces += chr
       chr = next()
     }
@@ -678,28 +679,18 @@ export function parse(text: string | Buffer): SSHConfig {
     return param
   }
 
-  // like space(), but stops at a line break, so that a keyword without a value
-  // does not take the next line as its value
-  function inlineSpace() {
-    let spaces = ''
-
-    while (RE_SPACE.test(chr) && !RE_LINE_BREAK.test(chr)) {
-      spaces += chr
-      chr = next()
-    }
-
-    return spaces
-  }
-
+  // stops at a line break, so that a keyword without a value does not take
+  // the next line as its value
   function separator(): Separator {
-    let sep = inlineSpace()
+    let sep: string = space(RE_INLINE_SPACE)
 
     if (chr === '=') {
       sep += chr
       chr = next()
+      sep += space(RE_INLINE_SPACE)
     }
 
-    return (sep + inlineSpace()) as Separator
+    return sep as Separator
   }
 
   // whitespace right before a trailing `#` comment, kept so that stringify
@@ -818,8 +809,12 @@ export function parse(text: string | Buffer): SSHConfig {
       throw new Error(`Unexpected line break at ${results.map(({ val }) => val).concat(val).join(' ')}`)
     }
     if (val || valQuoted) results.push({ val, separator: valSeparator, quoted: valQuoted })
-    // only separators after the keyword, like `Host = =`
+    // nothing but separators after the keyword
     if (results.length === 0) throw new Error(`Missing argument for ${param}`)
+    // like OpenSSH, a Host pattern can't be empty (`Host ""`, `Host foo ""`)
+    if (/^Host$/i.test(param) && results.some(({ val }) => val === '')) {
+      throw new Error(`Empty argument for ${param}`)
+    }
     // a quoted empty value stays in a list, so that it keeps its quotes
     return results.length > 1 || results[0].val === '' ? results : results[0].val
   }

@@ -232,10 +232,16 @@ describe('parse', function() {
     assert.throws(() => parse('Host\n  User a\n'), /^Error: Missing argument for Host$/)
     assert.throws(() => parse('Host ='), /^Error: Missing argument for Host$/)
     assert.throws(() => parse('Host = \t\r\n'), /^Error: Missing argument for Host$/)
-    assert.throws(() => parse('Host = =\n'), /^Error: Missing argument for Host$/)
     assert.throws(() => parse('Host a\n  ProxyCommand \n'), /^Error: Missing argument for ProxyCommand$/)
     assert.throws(() => parse('Host a\n  SendEnv \n'), /^Error: Missing argument for SendEnv$/)
     assert.throws(() => parse('Match \n'), /^Error: Missing argument for Match$/)
+  })
+
+  it('.parse Host with an empty pattern', function() {
+    assert.throws(() => parse('Host ""\n'), /^Error: Empty argument for Host$/)
+    assert.throws(() => parse('Host foo ""\n'), /^Error: Empty argument for Host$/)
+    assert.throws(() => parse('Host "" foo\n'), /^Error: Empty argument for Host$/)
+    assert.throws(() => parse('host = ""\n  User a\n'), /^Error: Empty argument for host$/)
   })
 
   it('.parse parameter and value separated with tab', function() {
