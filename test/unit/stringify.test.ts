@@ -242,4 +242,11 @@ describe('stringify', function() {
     const src = 'Host a\n  ProxyCommand ""\n'
     assert.equal(stringify(parse(src)), src)
   })
+
+  it('.stringify a single quoted value of a multi-value directive', function() {
+    const src = 'Host "tahoe lahaina"\n  KnownHostsCommand "/opt/my tools/known-hosts"\n'
+    assert.equal(stringify(parse(src)), src)
+    // `Host tahoe lahaina` would match tahoe
+    assert.equal(parse(stringify(parse(src))).compute('tahoe').KnownHostsCommand, undefined)
+  })
 })

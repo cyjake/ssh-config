@@ -745,6 +745,9 @@ export function parse(text: string | Buffer): SSHConfig {
     return { type, content, before: '', after: '' }
   }
 
+  // whether values() returned a single quoted value as a string
+  let singleQuoted = false
+
   // Host *.co.uk
   // Host * !local.dev
   // Host "foo bar"
@@ -816,7 +819,9 @@ export function parse(text: string | Buffer): SSHConfig {
       throw new Error(`Empty argument for ${param}`)
     }
     // a quoted empty value stays in a list, so that it keeps its quotes
-    return results.length > 1 || results[0].val === '' ? results : results[0].val
+    if (results.length > 1 || results[0].val === '') return results
+    singleQuoted = results[0].quoted
+    return results[0].val
   }
 
   function directive() {
@@ -832,12 +837,17 @@ export function parse(text: string | Buffer): SSHConfig {
 
     // Host "foo bar" baz
     const multiple = RE_MULTI_VALUE_DIRECTIVE.test(param)
+    const quoted = !multiple && chr === '"'
+    singleQuoted = false
+    const val = multiple ? values(param) : value()
     const result: Directive = {
       type,
       param,
       separator: sep,
-      quoted: !multiple && chr === '"',
-      value: multiple ? values(param) : value(),
+      // a single value of a multi-value directive is a string, like
+      // `Host "foo bar"`, so its quotes are kept here for stringify
+      quoted: quoted || singleQuoted,
+      value: val,
       before: '',
       after: '',
     }
