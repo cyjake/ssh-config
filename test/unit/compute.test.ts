@@ -224,6 +224,34 @@ describe('compute', function() {
     assert.equal(result.ProxyJump, 'proxy.com')
   })
 
+  it('.compute by Match host expands %h and %% in HostName', function() {
+    const config = SSHConfig.parse(`
+      Host tahoe
+        HostName %h.com
+
+      Match host tahoe.com
+        ProxyJump proxy.com
+
+      Match final
+
+      Host tahoe.com
+        User jane
+
+      Host lahaina
+        HostName %%h.%h
+
+      Match host %h.lahaina
+        Port 2222
+    `)
+    const result = config.compute('tahoe')
+    // HostName is returned as written
+    assert.equal(result.HostName, '%h.com')
+    assert.equal(result.ProxyJump, 'proxy.com')
+    // the final pass matches Host against the expanded HostName
+    assert.equal(result.User, 'jane')
+    assert.equal(config.compute('lahaina').Port, '2222')
+  })
+
   it('.compute by Match with lowercase hostname and user', async function() {
     const config = SSHConfig.parse(`
       Host tahoe

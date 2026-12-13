@@ -391,7 +391,9 @@ export default class SSHConfig extends Array<Line> {
         // the first HostName or User wins, no matter how it is spelled
         const param = name.toLowerCase()
         if (param === 'hostname' && !resolved.has(param)) {
-          context.params.HostName = val0
+          // like OpenSSH, Match host and the final pass see HostName with
+          // its %h and %% tokens expanded
+          context.params.HostName = val0.replace(/%([%h])/g, (_, token) => token === 'h' ? context.params.Host : '%')
         } else if (param === 'user' && !resolved.has(param)) {
           context.params.User = val0
         }
