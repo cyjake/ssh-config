@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.3.3](https://github.com/cyjake/ssh-config/compare/v5.3.2...v5.3.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* a keyword without a value no longer takes the next line ([#132](https://github.com/cyjake/ssh-config/issues/132)) ([08f83d0](https://github.com/cyjake/ssh-config/commit/08f83d057653b69fa95944d2ff38f9dc3547c70f))
+
 ## [5.3.2](https://github.com/cyjake/ssh-config/compare/v5.3.1...v5.3.2) (2026-12-02)
 
 
