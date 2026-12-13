@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 
 const RE_SPACE = /\s/
+const RE_INLINE_SPACE = /[^\S\r\n]/
 const RE_LINE_BREAK = /\r|\n/
 const RE_SECTION_DIRECTIVE = /^(Host|Match)$/i
 const RE_MULTI_VALUE_DIRECTIVE = /^(GlobalKnownHostsFile|Host|IPQoS|SendEnv|UserKnownHostsFile|ProxyCommand|KnownHostsCommand|Match|CanonicalDomains|Include)$/i
@@ -645,10 +646,10 @@ export function parse(text: string | Buffer): SSHConfig {
     return input[i++]
   }
 
-  function space(): Space {
+  function space(pattern = RE_SPACE): Space {
     let spaces = ''
 
-    while (RE_SPACE.test(chr)) {
+    while (pattern.test(chr)) {
       spaces += chr
       chr = next()
     }
@@ -670,7 +671,7 @@ export function parse(text: string | Buffer): SSHConfig {
   function parameter() {
     let param = ''
 
-    while (chr && /[^ \t=]/.test(chr)) {
+    while (chr && /[^ \t=\r\n]/.test(chr)) {
       param += chr
       chr = next()
     }
@@ -678,15 +679,18 @@ export function parse(text: string | Buffer): SSHConfig {
     return param
   }
 
+  // stops at a line break, so that a keyword without a value does not take
+  // the next line as its value
   function separator(): Separator {
-    let sep = space()
+    let sep: string = space(RE_INLINE_SPACE)
 
     if (chr === '=') {
       sep += chr
       chr = next()
+      sep += space(RE_INLINE_SPACE)
     }
 
-    return (sep + space()) as Separator
+    return sep as Separator
   }
 
   // whitespace right before a trailing `#` comment, kept so that stringify
@@ -744,7 +748,7 @@ export function parse(text: string | Buffer): SSHConfig {
   // Host *.co.uk
   // Host * !local.dev
   // Host "foo bar"
-  function values() {
+  function values(param: string) {
     const results: { val: string, separator: string, quoted: boolean }[] = []
     let val = ''
     // whether current value is quoted or not
@@ -766,6 +770,8 @@ export function parse(text: string | Buffer): SSHConfig {
       }
       else if (chr === '"') {
         quoted = !quoted
+        // a quoted value counts even when it is empty, like `ProxyCommand ""`
+        valQuoted = true
         spacesAfterValue = ''
       }
       else if (chr === '\\') {
@@ -774,11 +780,10 @@ export function parse(text: string | Buffer): SSHConfig {
       }
       else if (quoted) {
         val += chr
-        valQuoted = true
         spacesAfterValue = ''
       }
       else if (/[ \t=]/.test(chr)) {
-        if (val) {
+        if (val || valQuoted) {
           results.push({ val, separator: valSeparator, quoted: valQuoted })
           val = ''
           valQuoted = false
@@ -803,21 +808,36 @@ export function parse(text: string | Buffer): SSHConfig {
     if (quoted || escaped) {
       throw new Error(`Unexpected line break at ${results.map(({ val }) => val).concat(val).join(' ')}`)
     }
-    if (val) results.push({ val, separator: valSeparator, quoted: valQuoted })
-    return results.length > 1 ? results : results[0].val
+    if (val || valQuoted) results.push({ val, separator: valSeparator, quoted: valQuoted })
+    // nothing but separators after the keyword
+    if (results.length === 0) throw new Error(`Missing argument for ${param}`)
+    // like OpenSSH, a Host pattern can't be empty (`Host ""`, `Host foo ""`)
+    if (/^Host$/i.test(param) && results.some(({ val }) => val === '')) {
+      throw new Error(`Empty argument for ${param}`)
+    }
+    // a quoted empty value stays in a list, so that it keeps its quotes
+    return results.length > 1 || results[0].val === '' ? results : results[0].val
   }
 
   function directive() {
     const type = LineType.DIRECTIVE
     const param = parameter()
+    const sep = separator()
+
+    // like OpenSSH, a keyword needs an argument on the same line. A quoted
+    // empty argument, like `ProxyCommand ""`, is still an argument.
+    if (param && (!chr || RE_LINE_BREAK.test(chr))) {
+      throw new Error(`Missing argument for ${param}`)
+    }
+
     // Host "foo bar" baz
     const multiple = RE_MULTI_VALUE_DIRECTIVE.test(param)
     const result: Directive = {
       type,
       param,
-      separator: separator(),
+      separator: sep,
       quoted: !multiple && chr === '"',
-      value: multiple ? values() : value(),
+      value: multiple ? values(param) : value(),
       before: '',
       after: '',
     }

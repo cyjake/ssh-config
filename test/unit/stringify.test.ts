@@ -236,4 +236,10 @@ describe('stringify', function() {
     assert.equal(stringify(config), src)
     assert.equal(parse(stringify(config)).compute('web').User, 'a"b')
   })
+
+  // https://github.com/cyjake/ssh-config/issues/131
+  it('.stringify ProxyCommand with a quoted empty argument', function() {
+    const src = 'Host a\n  ProxyCommand ""\n'
+    assert.equal(stringify(parse(src)), src)
+  })
 })
