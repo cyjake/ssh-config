@@ -235,6 +235,7 @@ describe('parse', function() {
     assert.throws(() => parse('Host a\n  ProxyCommand \n'), /^Error: Missing argument for ProxyCommand$/)
     assert.throws(() => parse('Host a\n  SendEnv \n'), /^Error: Missing argument for SendEnv$/)
     assert.throws(() => parse('Match \n'), /^Error: Missing argument for Match$/)
+    assert.throws(() => parse('Match = =\n'), /^Error: Missing argument for Match$/)
   })
 
   it('.parse Host with an empty pattern', function() {
