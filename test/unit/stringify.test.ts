@@ -249,4 +249,22 @@ describe('stringify', function() {
     // `Host tahoe lahaina` would match tahoe
     assert.equal(parse(stringify(parse(src))).compute('tahoe').KnownHostsCommand, undefined)
   })
+
+  it('.stringify command words that are only partly quoted', function() {
+    for (const command of [
+      '~/bin/proxy-"%h"',
+      '~/bin/proxy-"%h" %p',
+      '~/bin/"my proxy"',
+      '~/bin/"my proxy" %h',
+      'nc "a \\"b\\""-c %h',
+      'nc -x"a b" %h',
+      'nc \\"x"a b" %h',
+    ]) {
+      const src = `Host web\n  ProxyCommand ${command}\n`
+      const config = parse(src)
+      assert.equal(stringify(config), src)
+      // same as `ssh -G web`
+      assert.equal(config.compute('web').ProxyCommand, command)
+    }
+  })
 })
