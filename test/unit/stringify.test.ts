@@ -242,4 +242,46 @@ describe('stringify', function() {
     const src = 'Host a\n  ProxyCommand ""\n'
     assert.equal(stringify(parse(src)), src)
   })
+
+  it('.stringify a single quoted value of a multi-value directive', function() {
+    const src = 'Host "tahoe lahaina"\n  KnownHostsCommand "/opt/my tools/known-hosts"\n'
+    assert.equal(stringify(parse(src)), src)
+    // `Host tahoe lahaina` would match tahoe
+    assert.equal(parse(stringify(parse(src))).compute('tahoe').KnownHostsCommand, undefined)
+  })
+
+  it('.stringify escapes literal quotes in supplied and edited command arguments', function() {
+    const arg = '{"name":"a b"}'
+    const expected = 'ProxyCommand proxy "{\\"name\\":\\"a b\\"}"'
+    for (const method of ['append', 'prepend'] as const) {
+      const config = parse('')
+      config[method]({ ProxyCommand: ['proxy', arg] })
+      assert.equal(stringify(config).trimEnd(), expected)
+    }
+
+    const config = parse('ProxyCommand proxy -x"a b"')
+    const { value } = config[0] as Directive
+    assert.ok(Array.isArray(value))
+    value[1].val = arg
+    assert.equal(stringify(config), expected)
+  })
+
+  it('.stringify preserves partially quoted and escaped command words', function() {
+    for (const command of [
+      '~/bin/proxy-"%h"',
+      '~/bin/proxy-"%h" %p',
+      '~/bin/"my proxy"',
+      '~/bin/"my proxy" %h',
+      '~/bin/my\\ proxy %h',
+      'nc "a \\"b\\""-c %h',
+      'nc -x"a b" %h',
+      'nc \\"x"a b" %h',
+    ]) {
+      const src = `Host web\n  ProxyCommand ${command}\n`
+      const config = parse(src)
+      assert.equal(stringify(config), src)
+      // same as `ssh -G web`
+      assert.equal(config.compute('web').ProxyCommand, command)
+    }
+  })
 })

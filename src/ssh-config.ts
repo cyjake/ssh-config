@@ -10,6 +10,8 @@ const RE_LINE_BREAK = /\r|\n/
 const RE_SECTION_DIRECTIVE = /^(Host|Match)$/i
 const RE_MULTI_VALUE_DIRECTIVE = /^(GlobalKnownHostsFile|Host|IPQoS|SendEnv|UserKnownHostsFile|ProxyCommand|KnownHostsCommand|Match|CanonicalDomains|Include)$/i
 const RE_COMMAND_DIRECTIVE = /^(ProxyCommand|KnownHostsCommand)$/i
+// a value that is quoted from start to end
+const RE_QUOTED_VALUE = /^"(?:\\.|[^"\\])*"$/
 const RE_QUOTE_DIRECTIVE = /^(?:CertificateFile|IdentityFile|IdentityAgent|User|Include)$/i
 const RE_SINGLE_LINE_DIRECTIVE = /^(Include|IdentityFile)$/i
 
@@ -51,8 +53,11 @@ export interface Directive {
   param: string;
   /** separator char used in this directive */
   separator: Separator;
-  /** the actual value of this directive */
-  value: string | { val: string, separator: string, quoted?: boolean }[];
+  /**
+   * the actual value of this directive. `raw` is the original spelling of a
+   * command word that keeps its own quotes, like `~/bin/proxy-"%h"`
+   */
+  value: string | { val: string, separator: string, quoted?: boolean, raw?: string }[];
   /** whether or not quotes were used for the directive value */
   quoted?: boolean;
 }
@@ -752,9 +757,12 @@ export function parse(text: string | Buffer): SSHConfig {
   // Host *.co.uk
   // Host * !local.dev
   // Host "foo bar"
-  function values(param: string) {
-    const results: { val: string, separator: string, quoted: boolean }[] = []
+  function values(param: string): { value: Directive['value'], quoted: boolean } {
+    const results: { val: string, separator: string, quoted: boolean, raw?: string }[] = []
+    const isCommand = RE_COMMAND_DIRECTIVE.test(param)
     let val = ''
+    // current value as written, with its quotes and backslashes
+    let raw = ''
     // whether current value is quoted or not
     let valQuoted = false
     // the separator preceding current value
@@ -765,6 +773,17 @@ export function parse(text: string | Buffer): SSHConfig {
     // spaces after the last complete value
     let spacesAfterValue = ''
     trailingSpace = ''
+
+    const pushValue = () => {
+      // ProxyCommand ~/bin/proxy-"%h"
+      // the shell runs a command as written, and quotes around the whole word
+      // would stop it from expanding `~`
+      if (isCommand && (valQuoted || /\\[ \t]/.test(raw)) && !RE_QUOTED_VALUE.test(raw)) {
+        results.push({ val: raw, raw, separator: valSeparator, quoted: false })
+      } else {
+        results.push({ val, separator: valSeparator, quoted: valQuoted })
+      }
+    }
 
     while (chr && !RE_LINE_BREAK.test(chr)) {
       if (escaped) {
@@ -788,8 +807,9 @@ export function parse(text: string | Buffer): SSHConfig {
       }
       else if (/[ \t=]/.test(chr)) {
         if (val || valQuoted) {
-          results.push({ val, separator: valSeparator, quoted: valQuoted })
+          pushValue()
           val = ''
+          raw = ''
           valQuoted = false
           valSeparator = chr
         }
@@ -806,13 +826,14 @@ export function parse(text: string | Buffer): SSHConfig {
         spacesAfterValue = ''
       }
 
+      if (!spacesAfterValue) raw += chr
       chr = next()
     }
 
     if (quoted || escaped) {
       throw new Error(`Unexpected line break at ${results.map(({ val }) => val).concat(val).join(' ')}`)
     }
-    if (val || valQuoted) results.push({ val, separator: valSeparator, quoted: valQuoted })
+    if (val || valQuoted) pushValue()
     // nothing but separators after the keyword
     if (results.length === 0) throw new Error(`Missing argument for ${param}`)
     // like OpenSSH, a Host pattern can't be empty (`Host ""`, `Host foo ""`)
@@ -820,7 +841,8 @@ export function parse(text: string | Buffer): SSHConfig {
       throw new Error(`Empty argument for ${param}`)
     }
     // a quoted empty value stays in a list, so that it keeps its quotes
-    return results.length > 1 || results[0].val === '' ? results : results[0].val
+    if (results.length > 1 || results[0].val === '') return { value: results, quoted: false }
+    return { value: results[0].val, quoted: results[0].quoted }
   }
 
   function directive() {
@@ -835,13 +857,18 @@ export function parse(text: string | Buffer): SSHConfig {
     }
 
     // Host "foo bar" baz
-    const multiple = RE_MULTI_VALUE_DIRECTIVE.test(param)
+    const startsWithQuote = chr === '"'
+    // a single value of a multi-value directive is a string, like
+    // `Host "foo bar"`, so its quotes are kept on the directive for stringify
+    const { value: val, quoted } = RE_MULTI_VALUE_DIRECTIVE.test(param)
+      ? values(param)
+      : { value: value(), quoted: startsWithQuote }
     const result: Directive = {
       type,
       param,
       separator: sep,
-      quoted: !multiple && chr === '"',
-      value: multiple ? values(param) : value(),
+      quoted,
+      value: val,
       before: '',
       after: '',
     }
@@ -908,11 +935,13 @@ export function parse(text: string | Buffer): SSHConfig {
 export function stringify(config: SSHConfig): string {
   let str = ''
 
-  function formatValue(value: string | string[] | Record<string, any>, quoted: boolean) {
+  function formatValue(value: string | string[] | Record<string, any>, quoted: boolean, isCommand = false) {
     if (Array.isArray(value)) {
       let result = ''
-      for (const { val, separator, quoted } of value) {
-        result += (result ? separator : '') + formatValue(val, quoted || RE_SPACE.test(val))
+      for (const { val, separator, quoted, raw } of value) {
+        // only an unchanged command word can reuse its original quoting
+        const keepRaw = isCommand && val === raw
+        result += (result ? separator : '') + formatValue(val, quoted || (!keepRaw && RE_SPACE.test(val)))
       }
       return result
     }
@@ -924,7 +953,7 @@ export function stringify(config: SSHConfig): string {
   function formatDirective(line: Directive) {
     const quoted = line.quoted
       || (RE_QUOTE_DIRECTIVE.test(line.param) && typeof line.value === 'string' && RE_SPACE.test(line.value))
-    const value = formatValue(line.value, quoted)
+    const value = formatValue(line.value, quoted, RE_COMMAND_DIRECTIVE.test(line.param))
     return `${line.param}${line.separator}${value}`
   }
 
