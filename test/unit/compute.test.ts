@@ -252,6 +252,39 @@ describe('compute', function() {
     assert.equal(config.compute('lahaina').Port, '2222')
   })
 
+  it('.compute keeps the hostname fixed during the final pass', function() {
+    const config = SSHConfig.parse(`
+      Match final
+        HostName %h.example
+
+      Match final host dev.example
+        Port 2222
+
+      Match final host dev
+        Port 3333
+    `)
+    assert.equal(config.compute('dev').Port, '3333')
+  })
+
+  it('.compute matches Host against the lowercased hostname in the final pass', function() {
+    const config = SSHConfig.parse(`
+      Host dev
+        HostName %h.EXAMPLE
+
+      Match final
+
+      Host dev.EXAMPLE
+        Port 2222
+
+      Host dev.example
+        Port 3333
+    `)
+    const result = config.compute('dev')
+    assert.equal(result.Port, '3333')
+    // HostName is returned as written
+    assert.equal(result.HostName, '%h.EXAMPLE')
+  })
+
   it('.compute by Match with lowercase hostname and user', async function() {
     const config = SSHConfig.parse(`
       Host tahoe
