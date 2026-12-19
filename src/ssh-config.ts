@@ -390,8 +390,11 @@ export default class SSHConfig extends Array<Line> {
       } else if (obj[key] == null) {
         // the first HostName or User wins, no matter how it is spelled
         const param = name.toLowerCase()
-        if (param === 'hostname' && !resolved.has(param)) {
-          context.params.HostName = val0
+        if (param === 'hostname' && !resolved.has(param) && !context.inFinalPass) {
+          // like OpenSSH, Match host and the final pass see HostName with
+          // its %h and %% tokens expanded. The final pass keeps the hostname
+          // it started with.
+          context.params.HostName = val0.replace(/%([%h])/g, (_, token) => token === 'h' ? context.params.Host : '%')
         } else if (param === 'user' && !resolved.has(param)) {
           context.params.User = val0
         }
@@ -452,7 +455,8 @@ export default class SSHConfig extends Array<Line> {
 
     if (context.doFinalPass) {
       context.inFinalPass = true
-      context.params.Host = context.params.HostName
+      // like OpenSSH, the final pass matches Host against the lowercased hostname
+      context.params.Host = context.params.HostName.toLowerCase()
 
       doPass()
     }
