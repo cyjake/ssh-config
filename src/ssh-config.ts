@@ -12,8 +12,6 @@ const RE_MULTI_VALUE_DIRECTIVE = /^(GlobalKnownHostsFile|Host|IPQoS|SendEnv|User
 const RE_COMMAND_DIRECTIVE = /^(ProxyCommand|KnownHostsCommand)$/i
 // a value that is quoted from start to end
 const RE_QUOTED_VALUE = /^"(?:\\.|[^"\\])*"$/
-// the escaped characters and quoted parts of a value
-const RE_QUOTED_PART = /\\.|"(?:\\.|[^"\\])*"/g
 const RE_QUOTE_DIRECTIVE = /^(?:CertificateFile|IdentityFile|IdentityAgent|User|Include)$/i
 const RE_SINGLE_LINE_DIRECTIVE = /^(Include|IdentityFile)$/i
 
@@ -55,8 +53,11 @@ export interface Directive {
   param: string;
   /** separator char used in this directive */
   separator: Separator;
-  /** the actual value of this directive */
-  value: string | { val: string, separator: string, quoted?: boolean }[];
+  /**
+   * the actual value of this directive. `raw` is the original spelling of a
+   * command word that keeps its own quotes, like `~/bin/proxy-"%h"`
+   */
+  value: string | { val: string, separator: string, quoted?: boolean, raw?: string }[];
   /** whether or not quotes were used for the directive value */
   quoted?: boolean;
 }
@@ -753,7 +754,7 @@ export function parse(text: string | Buffer): SSHConfig {
   // Host * !local.dev
   // Host "foo bar"
   function values(param: string): { value: Directive['value'], quoted: boolean } {
-    const results: { val: string, separator: string, quoted: boolean }[] = []
+    const results: { val: string, separator: string, quoted: boolean, raw?: string }[] = []
     const isCommand = RE_COMMAND_DIRECTIVE.test(param)
     let val = ''
     // current value as written, with its quotes and backslashes
@@ -773,8 +774,8 @@ export function parse(text: string | Buffer): SSHConfig {
       // ProxyCommand ~/bin/proxy-"%h"
       // the shell runs a command as written, and quotes around the whole word
       // would stop it from expanding `~`
-      if (isCommand && valQuoted && !RE_QUOTED_VALUE.test(raw)) {
-        results.push({ val: raw, separator: valSeparator, quoted: false })
+      if (isCommand && (valQuoted || /\\[ \t]/.test(raw)) && !RE_QUOTED_VALUE.test(raw)) {
+        results.push({ val: raw, raw, separator: valSeparator, quoted: false })
       } else {
         results.push({ val, separator: valSeparator, quoted: valQuoted })
       }
@@ -933,10 +934,10 @@ export function stringify(config: SSHConfig): string {
   function formatValue(value: string | string[] | Record<string, any>, quoted: boolean, isCommand = false) {
     if (Array.isArray(value)) {
       let result = ''
-      for (const { val, separator, quoted } of value) {
-        // spaces in the quoted part of `~/bin/"my proxy"` need no more quotes
-        const hasSpace = RE_SPACE.test(isCommand ? val.replace(RE_QUOTED_PART, '') : val)
-        result += (result ? separator : '') + formatValue(val, quoted || hasSpace)
+      for (const { val, separator, quoted, raw } of value) {
+        // only an unchanged command word can reuse its original quoting
+        const keepRaw = isCommand && val === raw
+        result += (result ? separator : '') + formatValue(val, quoted || (!keepRaw && RE_SPACE.test(val)))
       }
       return result
     }

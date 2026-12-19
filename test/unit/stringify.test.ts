@@ -250,12 +250,29 @@ describe('stringify', function() {
     assert.equal(parse(stringify(parse(src))).compute('tahoe').KnownHostsCommand, undefined)
   })
 
-  it('.stringify command words that are only partly quoted', function() {
+  it('.stringify escapes literal quotes in supplied and edited command arguments', function() {
+    const arg = '{"name":"a b"}'
+    const expected = 'ProxyCommand proxy "{\\"name\\":\\"a b\\"}"'
+    for (const method of ['append', 'prepend'] as const) {
+      const config = parse('')
+      config[method]({ ProxyCommand: ['proxy', arg] })
+      assert.equal(stringify(config).trimEnd(), expected)
+    }
+
+    const config = parse('ProxyCommand proxy -x"a b"')
+    const { value } = config[0] as Directive
+    assert.ok(Array.isArray(value))
+    value[1].val = arg
+    assert.equal(stringify(config), expected)
+  })
+
+  it('.stringify preserves partially quoted and escaped command words', function() {
     for (const command of [
       '~/bin/proxy-"%h"',
       '~/bin/proxy-"%h" %p',
       '~/bin/"my proxy"',
       '~/bin/"my proxy" %h',
+      '~/bin/my\\ proxy %h',
       'nc "a \\"b\\""-c %h',
       'nc -x"a b" %h',
       'nc \\"x"a b" %h',
