@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.3.3](https://github.com/cyjake/ssh-config/compare/v5.3.2...v5.3.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* a keyword without a value no longer takes the next line ([#132](https://github.com/cyjake/ssh-config/issues/132)) ([08f83d0](https://github.com/cyjake/ssh-config/commit/08f83d057653b69fa95944d2ff38f9dc3547c70f))
+* expand %h in HostName before Match host checks it ([#134](https://github.com/cyjake/ssh-config/issues/134)) ([47ffb88](https://github.com/cyjake/ssh-config/commit/47ffb88abc7a3ff1d19fb50a1e235f17421f929a))
+* keep the quotes of a single quoted value in multi-value directives ([#135](https://github.com/cyjake/ssh-config/issues/135)) ([35d8e8d](https://github.com/cyjake/ssh-config/commit/35d8e8d221bd40f59243b1af136e573d81a760f9))
+
 ## [5.3.2](https://github.com/cyjake/ssh-config/compare/v5.3.1...v5.3.2) (2026-12-02)
 
 
