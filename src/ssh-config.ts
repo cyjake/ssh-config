@@ -392,6 +392,14 @@ export default class SSHConfig extends Array<Line> {
       if (isRepeatable) {
         const list = (obj[key] || (obj[key] = [])) as string[]
         list.push(...([] as string[]).concat(val))
+      } else if (/^SendEnv$/i.test(name)) {
+        // like OpenSSH, every SendEnv adds to the list, and a `-` pattern
+        // removes the names added before it
+        let list = ([] as string[]).concat(obj[key] || [])
+        for (const env of ([] as string[]).concat(val)) {
+          list = env.startsWith('-') ? list.filter(item => !glob([env.slice(1)], item)) : [...list, env]
+        }
+        obj[key] = list
       } else if (obj[key] == null) {
         // the first HostName or User wins, no matter how it is spelled
         const param = name.toLowerCase()
