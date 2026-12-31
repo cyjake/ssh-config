@@ -12,10 +12,12 @@ describe('glob', function() {
     assert(!glob('lap*', 'castle'))
   })
 
-  it('glob question mark', function() {
+  it('glob question mark matches exactly one character', function() {
     assert(glob('lap?ta', 'laputa'))
-    assert(glob('laputa?', 'laputa'))
+    assert(glob('laputa?', 'laputa1'))
 
+    assert(!glob('laputa?', 'laputa'))
+    assert(!glob('laputa?', 'laputa12'))
     assert(!glob('lap?ta', 'castle'))
   })
 
