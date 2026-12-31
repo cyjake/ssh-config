@@ -95,6 +95,9 @@ suggested that the general settings shall be at the end of your config file.
 The `IdentityFile` parameter always contain an array to make possible multiple
 `IdentityFile` settings to be able to coexist.
 
+`SendEnv` is always an array too. Like in OpenSSH, the names of every matching
+`SendEnv` line add up, and `SendEnv -PATTERN` removes the names added before it.
+
 #### Case-Insensitive Matching
 
 OpenSSH treats configuration directives case-insensitively. By default, `compute()`

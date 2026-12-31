@@ -135,6 +135,21 @@ describe('compute', function() {
     assert.equal(result.HostName, 'example-inc.com')
   })
 
+  it('.compute adds up SendEnv from every matching line', function() {
+    const config = SSHConfig.parse(`
+      Host tahoe
+        SendEnv LANG LC_*
+        SendEnv GIT_*
+
+      Host *
+        SendEnv -LC_*
+        SendEnv EDITOR
+    `)
+    // a `-` pattern removes the names added before it
+    assert.deepEqual(config.compute('tahoe').SendEnv, ['LANG', 'GIT_*', 'EDITOR'])
+    assert.deepEqual(config.compute('lahaina').SendEnv, ['EDITOR'])
+  })
+
   it('.compute by Match host', async function() {
     const config = SSHConfig.parse(`
       Match host tahoe1
