@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.3.4](https://github.com/cyjake/ssh-config/compare/v5.3.3...v5.3.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* add up SendEnv from every matching line ([#136](https://github.com/cyjake/ssh-config/issues/136)) ([4276a56](https://github.com/cyjake/ssh-config/commit/4276a5641622468dabc32b58ff14cb6bfe1ed23e))
+* match ? exactly once and combine mixed-case SendEnv directives ([#138](https://github.com/cyjake/ssh-config/issues/138)) ([ac3881e](https://github.com/cyjake/ssh-config/commit/ac3881ecb8c31beca916751892517c0e6d58b18c))
+
 ## [5.3.3](https://github.com/cyjake/ssh-config/compare/v5.3.2...v5.3.3) (2026-12-19)
 
 
