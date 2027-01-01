@@ -425,7 +425,8 @@ export default class SSHConfig extends Array<Line> {
       for (const line of this) {
         if (line.type !== LineType.DIRECTIVE) continue
         // Host and Match directives are always case-insensitive (per OpenSSH behavior)
-        if (/^host$/i.test(line.param) && glob(Array.isArray(line.value) ? line.value.map(({ val }) => val) : line.value, context.params.Host)) {
+        // unlike Match host, a Host pattern is not split at commas
+        if (/^host$/i.test(line.param) && glob(Array.isArray(line.value) ? line.value.map(({ val }) => val) : [line.value], context.params.Host)) {
           let canonicalizeHostName = false
           let canonicalDomains: string[] = []
           setProperty(line.param, line.value)

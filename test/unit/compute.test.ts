@@ -72,6 +72,16 @@ describe('compute', function() {
     }
   })
 
+  it('.compute by Host does not split a pattern at commas', function() {
+    // Host patterns are separated by whitespace only, unlike Match host
+    const config = SSHConfig.parse(`
+      Host tahoe,lahaina
+        User jane
+    `)
+    assert.equal(config.compute('tahoe').User, undefined)
+    assert.equal(config.compute('lahaina').User, undefined)
+  })
+
   /**
    * - https://github.com/cyjake/ssh-config/issues/19
    * - https://github.com/microsoft/vscode-remote-release/issues/612
