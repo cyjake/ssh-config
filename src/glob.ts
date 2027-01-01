@@ -11,7 +11,7 @@ function match(pattern: string, text: string) {
   pattern = escapeChars(pattern, '\\()[]{}.+^$|')
   pattern = pattern
     .replace(/\*/g, '.*')
-    .replace(/\?/g, '.?')
+    .replace(/\?/g, '.')
 
   return new RegExp('^(?:' + pattern + ')$').test(text)
 }

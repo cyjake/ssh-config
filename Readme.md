@@ -95,8 +95,12 @@ suggested that the general settings shall be at the end of your config file.
 The `IdentityFile` parameter always contain an array to make possible multiple
 `IdentityFile` settings to be able to coexist.
 
-`SendEnv` is always an array too. Like in OpenSSH, the names of every matching
-`SendEnv` line add up, and `SendEnv -PATTERN` removes the names added before it.
+`SendEnv` is always an array too. All matching `SendEnv` lines contribute to
+one list, even when the directive is capitalized differently. By default,
+`compute()` keeps the spelling of the first matching directive.
+`SendEnv -PATTERN` removes previously added names that match the pattern.
+For example, `-LANG?` removes `LANGX` and keeps `LANG` because `?` matches
+exactly one character.
 
 #### Case-Insensitive Matching
 

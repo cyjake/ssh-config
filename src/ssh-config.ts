@@ -372,6 +372,7 @@ export default class SSHConfig extends Array<Line> {
 
     const obj: Record<string, string | string[]> = {}
     const resolved = new Set<string>()
+    let sendEnvKey: string | undefined
     const setProperty = (name: string, value: string | { val: string, separator: string, quoted?: boolean }[]) => {
       const key = computeOpts?.ignoreCase ? name.toLowerCase() : name
       let val: string | string[]
@@ -393,13 +394,13 @@ export default class SSHConfig extends Array<Line> {
         const list = (obj[key] || (obj[key] = [])) as string[]
         list.push(...([] as string[]).concat(val))
       } else if (/^SendEnv$/i.test(name)) {
-        // like OpenSSH, every SendEnv adds to the list, and a `-` pattern
-        // removes the names added before it
-        let list = ([] as string[]).concat(obj[key] || [])
+        // All spellings share one list, keyed by the first matching directive.
+        if (sendEnvKey === undefined) sendEnvKey = key
+        let list = ([] as string[]).concat(obj[sendEnvKey] || [])
         for (const env of ([] as string[]).concat(val)) {
           list = env.startsWith('-') ? list.filter(item => !glob([env.slice(1)], item)) : [...list, env]
         }
-        obj[key] = list
+        obj[sendEnvKey] = list
       } else if (obj[key] == null) {
         // the first HostName or User wins, no matter how it is spelled
         const param = name.toLowerCase()

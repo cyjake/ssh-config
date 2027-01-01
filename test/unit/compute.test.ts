@@ -150,6 +150,24 @@ describe('compute', function() {
     assert.deepEqual(config.compute('lahaina').SendEnv, ['EDITOR'])
   })
 
+  it('.compute requires one character for ? in SendEnv removals', function() {
+    const config = SSHConfig.parse(`
+      SendEnv LANG LANGX LANGXX
+      SendEnv -LANG?
+    `)
+    assert.deepEqual(config.compute('tahoe').SendEnv, ['LANG', 'LANGXX'])
+  })
+
+  it('.compute combines SendEnv spellings under the first matching key', function() {
+    const config = SSHConfig.parse(`
+      SENDENV LANG lang
+      SendEnv EDITOR
+      sendenv -LANG
+    `)
+    assert.deepEqual(config.compute('tahoe'), { SENDENV: ['lang', 'EDITOR'] })
+    assert.deepEqual(config.compute('tahoe', { ignoreCase: true }), { sendenv: ['lang', 'EDITOR'] })
+  })
+
   it('.compute by Match host', async function() {
     const config = SSHConfig.parse(`
       Match host tahoe1
